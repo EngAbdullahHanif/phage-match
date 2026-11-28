@@ -30,6 +30,18 @@ python scripts/synthetic_evaluation.py --output-dir runs
 
 The command simulates equipment events and records random, held-out device, held-out site, and two-axis holdout metrics. It writes `config.yaml`, `metrics.json`, and `synthetic_evaluation.md` to a timestamped run directory. The run records the Git revision and random seed. The simulated probabilities exercise ranking, calibration, and site-level bootstrap intervals. The report provides a software audit and no evidence about biological or clinical performance.
 
+## Part 4 checklist
+
+| Items | Status |
+| --- | --- |
+| 1. Repository setup | GitHub history, ignore rules, and a pinned environment are in place. Recovery-code rotation is an account-owner task. |
+| 2. Assay inventory | The importer, reviewed crosswalk, and cell-level QC are available. Exact local counts are in the private inventory report. |
+| 3. Missing files | Unresolved IDs remain in the crosswalk. Confirm coverage and assay meaning before changing the analysis scope. |
+| 4. Runnable workflow | The obsolete bulk folding workflow is retired. The mocked Snakemake run and the Sourmash `k=21` and `k=31` format checks use CPU-only fixtures. |
+| 5–7. Feature layer | The column manifest and assay-leakage check are available. Biological feature generation remains outside the current verification. |
+| 8. Evaluation | Four split strategies and metric calculations were verified using synthetic equipment events. |
+| 9–11. Model card, structural follow-up, and prospective validation | These require validated real-data results. The current Decision Bundle is a demonstration artifact. |
+
 ## Work remaining
 
 - Review the unresolved IDs and workbook anomalies in the private inventory report.
