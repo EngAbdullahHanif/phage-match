@@ -1,0 +1,5 @@
+bootstrap: 200
+dataset: simulated_equipment_events
+fold_count_per_axis: 4
+git_sha: 329190e3135ba63255c29dbd79791c6a2b8dc48f
+seed: 315

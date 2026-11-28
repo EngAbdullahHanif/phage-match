@@ -62,29 +62,26 @@ foldseek_out/
 colabfold_cache/
 pipeline.log
 
-# Large data and databases (keep only the tiny manifests + sample inputs)
+# Local data, backups, databases, and model weights
 data/
 Data/
-!data/inputs/
-!data/inputs/**
-!data/library/
-!data/library/**
+/Archive/
 db/
 databases/
-models/**/pretrained/*.bin
-models/**/pretrained/*.txt
+models/**/pretrained/
 
 # Secrets / recovery codes
 github-recovery-codes.txt
 
 # System installers / miscellany
 Miniconda3-latest-MacOSX-x86_64.sh
-data/real/
 
 # Local assay audit and legacy tools
 ~$*
 *.npy
+*.npz
 /PHACTS/
 /reports/
-
 /runs/
+/config/*.local.*
+/config/id_aliases.tsv

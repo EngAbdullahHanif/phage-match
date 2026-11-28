@@ -1,0 +1,7 @@
+host_genomes: data/genomes_id
+phage_genomes: data/phage_genome
+phaster_results: data/phaster_results
+label_workbooks:
+  - data/meta_data/workbook.xlsx
+aliases: config/inventory_aliases.example.tsv
+inventory_output: results/inventory

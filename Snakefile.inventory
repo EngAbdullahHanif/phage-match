@@ -1,0 +1,23 @@
+from snakemake.exceptions import WorkflowError
+from scripts.workflow_inventory import InventoryInputs, write_inventory
+
+try:
+    inventory = InventoryInputs.from_config(config)
+except ValueError as exc:
+    raise WorkflowError(str(exc)) from exc
+outputs = inventory.output_paths()
+
+
+rule all:
+    input:
+        list(outputs.values())
+
+
+rule inventory_report:
+    input:
+        inventory.dependencies(),
+        "scripts/workflow_inventory.py"
+    output:
+        **outputs
+    run:
+        write_inventory(inventory)
