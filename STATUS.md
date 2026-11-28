@@ -16,6 +16,17 @@ python scripts/build_interactions.py \
 
 The CLI writes `data/interim/interactions.csv`, `data/meta_data/id_crosswalk.csv`, `reports/data_inventory.md`, and `reports/assay_qc.csv`. See the [assay QC and provenance guide](docs/assay_qc.md) for issue handling and reviewed aliases. It returns an error if the crosswalk includes unresolved IDs. Use `--allow-unresolved` for a reporting-only run. File coverage is reported independently of assay target definition and eligibility. See [data provenance](MANIFEST.md) and the [label definition](docs/label_definition.md).
 
+## Optional input provenance inventory
+
+Copy `config/inventory.example.yaml` to `config/inventory.local.yaml` and set the local input paths. Keep confirmed alias records in a private file and point the config at that file when needed. The example alias file contains only its header.
+
+```sh
+snakemake --snakefile Snakefile.inventory --cores 1 --scheduler greedy \
+  --configfile config/inventory.local.yaml -- all
+```
+
+This workflow checks host, standalone phage, and PHASTER directory roles and reads workbook headers. It writes the role manifests and coverage summary under `results/inventory/`. It does not read sequence contents or invoke external analysis tools.
+
 ## Feature table checks
 
 Use `python scripts/validate_feature_columns.py path/to/table.csv` to check a CSV or TSV header against `features_manifest.yaml`. A reviewed registration records the data source, dtype, and role. The validator rejects unregistered names and the historical assay-derived columns. The manifest starts with no feature registrations.
@@ -28,7 +39,7 @@ Run the evaluation audit from a Git checkout with the pinned core environment.
 python scripts/synthetic_evaluation.py --output-dir runs
 ```
 
-The command simulates equipment events and records random, held-out device, held-out site, and two-axis holdout metrics. It writes `config.yaml`, `metrics.json`, and `synthetic_evaluation.md` to a timestamped run directory. The run records the Git revision and random seed. The simulated probabilities exercise ranking, calibration, and site-level bootstrap intervals. The report provides a software audit and no evidence about biological or clinical performance.
+The command simulates equipment events and records random, held-out device, held-out site, and two-axis holdout metrics. It writes `config.yaml`, `metrics.json`, and `synthetic_evaluation.md` to a timestamped run directory. The run records the Git revision and random seed. The simulated probabilities exercise ranking, calibration, and site-level bootstrap intervals. The report provides a software audit and no evidence about biological or clinical performance. A versioned [synthetic example](demo_outputs/synthetic_evaluation/synthetic_evaluation.md) shows the three run artifacts.
 
 ## Part 4 checklist
 

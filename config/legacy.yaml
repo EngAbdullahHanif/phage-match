@@ -1,0 +1,5 @@
+input_dirs:
+  kmer_frequencies: data/processed/kmer_frequencies
+embedding_file: models/pretrained/dna2vec.txt
+output_dirs:
+  embeddings: data/processed/embeddings
