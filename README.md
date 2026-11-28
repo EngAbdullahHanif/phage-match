@@ -15,14 +15,15 @@ Both layers share the same core contract in `contracts/decision_bundle/`.
 
 ## Quick start
 
-Prereqs: `snakemake>=7` (ideally via conda) and Python 3.10+.
+Install the pinned core environment described in [project status](STATUS.md).
 
-Run the deterministic demo (test profile / mocked modules):
+Run the CPU-only demo with the test profile and the explicit `all` target:
+
 ```bash
-snakemake -s Snakefile --configfile config.yaml --cores 1
+snakemake --cores 1 --scheduler greedy --configfile config.yaml profiles/test.yaml -- all
 ```
 
-Note: If `conda` is not on PATH, the workflow skips conda envs automatically; this is fine for mocked runs. Use `--use-conda` only when you want real tools.
+This profile turns off the optional external-tool modules. The greedy scheduler also works on Apple Silicon.
 
 Outputs (per host run):
 ```
