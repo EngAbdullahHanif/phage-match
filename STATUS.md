@@ -53,6 +53,8 @@ The command simulates equipment events and records random, held-out device, held
 | 8. Evaluation | Four split strategies and metric calculations were verified using synthetic equipment events. |
 | 9–11. Model card, structural follow-up, and prospective validation | These require validated real-data results. The current Decision Bundle is a demonstration artifact. |
 
+The [Part 5 project review](docs/part-5-project-review.md) records the previous workflow findings, the public comparison literature, and the current verification limits.
+
 ## Work remaining
 
 - Review the unresolved IDs and workbook anomalies in the private inventory report.
