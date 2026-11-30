@@ -22,7 +22,7 @@ From a clean checkout with Conda installed, run:
 
 ```sh
 conda env create --file environment.yml
-conda run -n phagematch python -m pytest -q
+conda run -n phagematch python scripts/check_reproducibility.py
 ```
 
-The test suite creates synthetic workbooks and placeholder files in temporary directories. Record the platform, Git revision, and result in the handoff after the check. [Assay-owner checklist](label_definition.md)
+The command checks the direct dependency pins, runs the synthetic tests and mocked workflow on CPU, and saves the Git revision, platform, package versions, and check results in the ignored `reports/reproducibility.json`. Share that report to record the second-machine result. Optional Foldseek and Sourmash executable checks are skipped when those tools are absent. [Assay-owner checklist](label_definition.md)

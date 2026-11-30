@@ -60,4 +60,4 @@ The [Part 5 project review](docs/part-5-project-review.md) records the previous 
 - Review the unresolved IDs and workbook anomalies in the private inventory report.
 - Confirm the assay definition and eligibility rules before interpreting the number of usable observations.
 - The account owner handles recovery-code rotation. Keep recovery files out of Git.
-- Verify the Conda setup and synthetic checks on a second machine.
+- Run the [clean-checkout reproducibility command](docs/assay_qc.md#verify-on-another-machine) on a second machine and record its report.
