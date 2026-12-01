@@ -6,6 +6,11 @@
   <title>PhageMatch Decision Bundle</title>
   <link href="https://cdn.jsdelivr.net/npm/tailwindcss@3.4.15/dist/tailwind.min.css" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+  <style>
+    .bundle-mode { margin: .5rem 0 0; width: fit-content; padding: .25rem .55rem; border-radius: .35rem; font-size: .85rem; font-weight: 600; background: #e2e8f0; color: #0f172a; }
+    .bundle-mode[data-mode="synthetic"] { background: #fef3c7; color: #78350f; }
+    .provenance-values { white-space: pre-wrap; overflow-wrap: anywhere; }
+  </style>
 </head>
 <body class="bg-slate-50 text-slate-900">
   <div class="max-w-6xl mx-auto px-6 py-8">
@@ -14,7 +19,8 @@
         <div>
           <p class="text-xs uppercase tracking-wide text-slate-500">PhageMatch</p>
           <h1 class="text-2xl font-semibold text-slate-900">Decision Bundle Viewer</h1>
-          <p id="runMeta" class="text-sm text-slate-600 mt-1">Loading...</p>
+          <p id="runMeta" class="text-sm text-slate-600 mt-1" role="status">Loading...</p>
+          <p id="bundleMode" class="bundle-mode" hidden></p>
         </div>
         <div class="flex gap-3 items-center">
           <select id="sourceSelect" class="border border-slate-200 rounded-md px-3 py-2 text-sm bg-white"></select>
@@ -41,8 +47,10 @@
     </div>
 
     <footer class="mt-8 text-xs text-slate-600">
-      <div id="footerMeta" class="space-y-1"></div>
-      <p class="text-[11px] text-slate-500 mt-2">This viewer is static and reads from committed outputs (demo or latest run). No data is sent anywhere.</p>
+      <details id="provenance" hidden>
+        <summary>Run provenance</summary>
+        <pre id="footerMeta" class="provenance-values"></pre>
+      </details>
     </footer>
   </div>
 
@@ -81,6 +89,16 @@
       return [];
     }
 
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/[&<>"']/g, char => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[char]));
+    }
+
+    function moduleStatus(modules, name) {
+      return String(modules[name]?.status || 'unrecorded').toLowerCase();
+    }
+
     function badge(text, tone = 'slate') {
       const tones = {
         slate: 'bg-slate-100 text-slate-800 border-slate-200',
@@ -89,7 +107,7 @@
         red: 'bg-rose-100 text-rose-800 border-rose-200',
         blue: 'bg-sky-100 text-sky-800 border-sky-200',
       };
-      return `<span class="inline-flex items-center px-2 py-1 rounded border text-xs font-medium ${tones[tone] || tones.slate}">${text}</span>`;
+      return `<span class="inline-flex items-center px-2 py-1 rounded border text-xs font-medium ${tones[tone] || tones.slate}">${escapeHtml(text)}</span>`;
     }
 
     function confidenceLabel(score) {
@@ -120,7 +138,7 @@
       const container = document.getElementById('moduleBadges');
       container.innerHTML = '';
       Object.entries(modules).forEach(([name, meta]) => {
-        const status = (meta.status || 'unknown').toLowerCase();
+        const status = moduleStatus(modules, name);
         const tone = status === 'ok' ? 'green' : status === 'mocked' ? 'amber' : status === 'skipped' ? 'slate' : 'red';
         const label = `${name}: ${status}`;
         const tool = meta.tool_version ? ` (${meta.tool}${meta.tool_version ? ' ' + meta.tool_version : ''})` : (meta.tool ? ` (${meta.tool})` : '');
@@ -130,14 +148,15 @@
            tone === 'amber' ? 'bg-amber-50 text-amber-800 border-amber-200' :
            tone === 'red' ? 'bg-rose-50 text-rose-800 border-rose-200' :
            'bg-slate-100 text-slate-800 border-slate-200');
-        span.innerHTML = `${label}${tool}`;
+        span.textContent = `${label}${tool}`;
         container.appendChild(span);
       });
     }
 
-    function renderShortlist(data, onSelect) {
+    function renderShortlist(data, modules, onSelect) {
       const list = document.getElementById('shortlist');
       list.innerHTML = '';
+      const statuses = ['similarity', 'structural', 'safety'].map(name => badge(`${name}: ${moduleStatus(modules, name)}`)).join(' ');
       data.shortlist.forEach(item => {
         const tone = confidenceTone(item.confidence_score);
         const safetyBadges = (item.safety_flags && item.safety_flags.length)
@@ -149,8 +168,8 @@
           <div class="flex justify-between items-start">
             <div>
               <p class="text-xs uppercase tracking-wide text-slate-500">Rank ${item.rank}</p>
-              <p class="text-lg font-semibold text-slate-900">${item.phage_id}</p>
-              <p class="text-sm text-slate-600">${item.primary_reason || 'mocked'}</p>
+              <p class="text-lg font-semibold text-slate-900">${escapeHtml(item.phage_id)}</p>
+              <p class="text-sm text-slate-600">${escapeHtml(item.primary_reason || 'mocked')}</p>
             </div>
             <div class="flex flex-col items-end gap-2">
               ${badge(confidenceLabel(item.confidence_score), tone)}
@@ -159,23 +178,24 @@
               </div>
             </div>
           </div>
-          <div class="mt-3 flex flex-wrap gap-2">${safetyBadges}</div>
+          <div class="mt-3 flex flex-wrap gap-2">${statuses}</div>
+          <div class="mt-2 flex flex-wrap gap-2">${safetyBadges}</div>
         `;
         card.addEventListener('click', () => onSelect(item));
         list.appendChild(card);
       });
     }
 
-    function renderDetail(item, evidence, meta) {
+    function renderDetail(item, evidence) {
       if (!item) {
         document.getElementById('detail').innerHTML = '<p class="text-sm text-slate-500">Select a phage to view evidence.</p>';
         return;
       }
       const ev = item.evidence || {};
-      const section = (title, body) => `
+      const section = (title, body, status = null) => `
         <div>
-          <p class="text-xs uppercase tracking-wide text-slate-500 mb-1">${title}</p>
-          <p class="text-sm text-slate-800 whitespace-pre-line">${body}</p>
+          <p class="text-xs uppercase tracking-wide text-slate-500 mb-1">${escapeHtml(title)} ${status === null ? '' : badge(status)}</p>
+          <p class="text-sm text-slate-800 whitespace-pre-line">${escapeHtml(body)}</p>
         </div>`;
 
       const similarity = ev.similarity ? JSON.stringify(ev.similarity, null, 2) : 'Not available / mocked';
@@ -183,13 +203,13 @@
       const safety = ev.safety ? JSON.stringify(ev.safety, null, 2) : (item.safety_flags && item.safety_flags.length ? item.safety_flags.join(', ') : 'Not available / mocked');
 
       const nextAction = item.next_best_action || 'Not provided';
-      const prov = meta ? `Tool versions: ${JSON.stringify(meta.versions || {}, null, 2)}` : '';
+      const modules = evidence.modules || {};
 
       document.getElementById('detail').innerHTML = `
         <div class="flex items-center justify-between mb-2">
           <div>
             <p class="text-xs uppercase tracking-wide text-slate-500">Phage</p>
-            <p class="text-lg font-semibold text-slate-900">${item.phage_id}</p>
+            <p class="text-lg font-semibold text-slate-900">${escapeHtml(item.phage_id)}</p>
           </div>
           <div class="flex gap-2 items-center">
             ${badge(`Rank ${item.rank}`, 'blue')}
@@ -197,30 +217,38 @@
           </div>
         </div>
         <div class="space-y-3 text-sm">
-          ${section('Similarity', similarity)}
-          ${section('Structural', structural)}
-          ${section('Safety', safety)}
+          ${section('Similarity', similarity, moduleStatus(modules, 'similarity'))}
+          ${section('Structural', structural, moduleStatus(modules, 'structural'))}
+          ${section('Safety', safety, moduleStatus(modules, 'safety'))}
           ${section('Next best action', nextAction)}
-          ${prov ? section('Provenance', prov) : ''}
         </div>
       `;
     }
 
-    function renderFooter(evidence) {
-      const footer = document.getElementById('footerMeta');
-      if (!evidence) {
-        footer.textContent = '';
-        return;
-      }
-      footer.innerHTML = `
-        <div>Config hash: ${evidence.config_hash || evidence.config_sha256 || 'n/a'}</div>
-        <div>Manifest hashes: ${evidence.manifest_hashes ? JSON.stringify(evidence.manifest_hashes) : 'n/a'}</div>
-        <div>Timestamp: ${evidence.run_id || 'n/a'}</div>
-      `;
+    function renderProvenance(evidence, source) {
+      const panel = document.getElementById('provenance');
+      const values = document.getElementById('footerMeta');
+      panel.hidden = !evidence;
+      values.textContent = evidence ? JSON.stringify({
+        source: source.label,
+        test_mode: evidence.test_mode ?? null,
+        run_id: evidence.run_id ?? null,
+        pipeline_version: evidence.pipeline_version ?? null,
+        profile: evidence.profile ?? null,
+        config_sha256: evidence.config_sha256 ?? evidence.config_hash ?? null,
+        manifest_hashes: evidence.manifest_hashes ?? {},
+        modules: evidence.modules ?? {},
+        versions: evidence.versions ?? {}
+      }, null, 2) : '';
     }
 
     function renderMeta(evidence, source, fallbackHost) {
       const metaEl = document.getElementById('runMeta');
+      const mode = document.getElementById('bundleMode');
+      const synthetic = source.id === 'demo' || evidence?.test_mode === true;
+      mode.hidden = false;
+      mode.dataset.mode = synthetic ? 'synthetic' : 'recorded';
+      mode.textContent = synthetic ? 'Synthetic demo' : evidence?.test_mode === false ? 'Recorded run' : 'Run mode unrecorded';
       const profile = evidence?.profile || (evidence?.test_mode ? 'test' : 'portable');
       const ver = evidence?.pipeline_version || 'v0.1';
       metaEl.textContent = `Host ${evidence?.host_id || fallbackHost || 'H001'} | Run ${evidence?.run_id || 'n/a'} | Profile ${profile} | Version ${ver} | Source: ${source.label}`;
@@ -247,7 +275,7 @@
     }
 
     async function init() {
-      lucide.createIcons();
+      window.lucide?.createIcons();
       const params = new URLSearchParams(window.location.search);
       const hostId = params.get('host') || 'H001';
       const preferred = params.get('preferred') || 'results';
@@ -302,23 +330,27 @@
 
       async function renderLoader(loadFn) {
         const shortlistEl = document.getElementById('shortlist');
+        document.getElementById('bundleMode').hidden = true;
+        document.getElementById('runMeta').textContent = 'Loading…';
+        renderModules();
+        renderProvenance(null);
         shortlistEl.innerHTML = '<p class="text-sm text-slate-500">Loading...</p>';
         try {
           const { current, data } = await loadFn();
           const combined = combineData(data.ranking, data.evidence);
           renderModules(data.evidence.modules || {});
           renderMeta(data.evidence, current, data.ranking[0]?.host_id);
-          renderFooter(data.evidence);
+          renderProvenance(data.evidence, current);
           let selectedItem = combined.shortlist[0];
-          renderShortlist(combined, (item) => {
+          renderShortlist(combined, data.evidence.modules || {}, (item) => {
             selectedItem = item;
-            renderDetail(item, data.evidence, data);
+            renderDetail(item, data.evidence);
           });
-          renderDetail(selectedItem, data.evidence, data);
+          renderDetail(selectedItem, data.evidence);
         } catch (err) {
-          shortlistEl.innerHTML = `<p class="text-sm text-rose-600">Failed to load data: ${err.message}</p>`;
+          shortlistEl.innerHTML = `<p class="text-sm text-rose-600">Failed to load data: ${escapeHtml(err.message)}</p>`;
           document.getElementById('detail').innerHTML = '<p class="text-sm text-rose-600">No evidence available.</p>';
-          renderFooter(null);
+          document.getElementById('runMeta').textContent = 'Bundle unavailable';
         }
       }
 
