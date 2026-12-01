@@ -69,7 +69,8 @@ def main():
         "checks": {},
     }
     if pins_match:
-        report["checks"]["pytest"] = run_check(("pytest", "-q", "-rs"))
+        report["checks"]["pytest_core"] = run_check(("pytest", "-q", "-rs", "-m", "not optional_tools"))
+        report["checks"]["pytest_optional_tools"] = run_check(("pytest", "-q", "-rs", "-m", "optional_tools"))
         report["checks"]["mocked_snakemake"] = run_check((
             "snakemake", "--cores", "1", "--scheduler", "greedy", "--forceall", "--quiet", "progress", "rules",
             "--configfile", "config.yaml", "profiles/test.yaml", "--", "all",

@@ -29,6 +29,7 @@ def test_malformed_foldseek_row_preserves_previous_output(tmp_path):
     assert destination.read_text().splitlines() == ["\t".join(COLUMNS), valid_row]
 
 
+@pytest.mark.optional_tools
 @pytest.mark.skipif(shutil.which("foldseek") is None, reason="Foldseek executable required for synthetic smoke test")
 def test_foldseek_easy_search_synthetic_helix(tmp_path):
     model = tmp_path / "synthetic_helix.pdb"
