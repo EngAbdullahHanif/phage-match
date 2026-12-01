@@ -6,6 +6,7 @@ import subprocess
 import pytest
 
 
+@pytest.mark.optional_tools
 @pytest.mark.skipif(shutil.which("sourmash") is None, reason="Sourmash is required for the synthetic smoke test")
 def test_sourmash_jaccard_at_both_sizes(tmp_path):
     rng = random.Random(115)
