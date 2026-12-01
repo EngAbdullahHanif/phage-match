@@ -26,3 +26,23 @@ conda run -n phagematch python scripts/check_reproducibility.py
 ```
 
 The command checks the direct dependency pins, runs the synthetic tests and mocked workflow on CPU, and saves the Git revision, platform, package versions, and check results in the ignored `reports/reproducibility.json`. Share that report to record the second-machine result. Optional Foldseek and Sourmash executable checks are skipped when those tools are absent. [Assay-owner checklist](label_definition.md)
+
+## Review and compare audit runs
+
+From the local data workspace, generate the review queue and save an inventory snapshot after an audit:
+
+```sh
+python scripts/assay_review.py queue
+python scripts/assay_review.py snapshot --output reports/before.json
+```
+
+The queue groups unnamed cells by column and observations without a host ID by row. Fill in `decision` and `review_note` as you review each item. Refreshing the queue preserves those fields for items that still appear. Record any confirmed alias separately using the reviewed alias format above.
+
+After rerunning the assay audit, capture a second snapshot and compare it with the first:
+
+```sh
+python scripts/assay_review.py snapshot --output reports/after.json
+python scripts/assay_review.py diff reports/before.json reports/after.json --output reports/assay_inventory_diff.json
+```
+
+The diff records ID status changes, observed pairs added or removed, previously observed pairs that gained or lost confirmed coverage, and new or resolved QC cells. The snapshots include source IDs but omit assay scores. Keep the queue, snapshots, and diff local.
