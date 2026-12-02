@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import hashlib
 import re
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -16,7 +17,7 @@ FIELDS = (
 )
 SCORES = {"category": range(4), "binary": range(2)}
 FASTA = {".fna", ".fasta", ".fa"}
-QC_FIELDS = ("workbook", "sheet", "cell", "severity", "code", "detail")
+QC_FIELDS = ("workbook", "sheet", "cell", "severity", "code", "detail", "source_fingerprint")
 ALIAS_FIELDS = ("role", "source_id", "target_id", "evidence")
 REVIEW_STATES = {"confirmed", "pending", "rejected"}
 
@@ -100,16 +101,40 @@ def read_sheet(sheet, source, issues):
     return scores, host_ids, header_columns, ignored_cells, rows_without_ids
 
 
+def fingerprint_issues(path, issues):
+    """Capture the cached value and formula for each reported cell without exporting either."""
+    addresses = defaultdict(set)
+    for _, sheet, cell, _, _, _ in issues:
+        if cell:
+            addresses[sheet].add(cell)
+    cell_values = {}
+    if addresses:
+        for data_only in (True, False):
+            book = load_workbook(path, read_only=True, data_only=data_only)
+            try:
+                for sheet, coordinates in addresses.items():
+                    for row in book[sheet].iter_rows():
+                        for cell in row:
+                            address = getattr(cell, "coordinate", None)
+                            if address in coordinates:
+                                cell_values.setdefault((sheet, address), []).append(repr(cell.value))
+            finally:
+                book.close()
+    return [(*issue, hashlib.sha256(repr(cell_values.get(issue[1:3], [])).encode()).hexdigest())
+             for issue in issues]
+
+
 def read_assays(paths, issues):
     records = []
     ids = {"host": set(), "phage": set()}
     audit = []
     for path in paths:
+        issue_start = len(issues)
         workbook = load_workbook(path, read_only=True, data_only=True)
         try:
             if missing := SCORES.keys() - set(workbook.sheetnames):
                 for name in sorted(missing):
-                    issues.append((path.name, name, "", "error", "missing_sheet", "Required worksheet is absent"))
+                    issues.append((path.name, name, "", "error", "missing_sheet", "Required worksheet is absent", ""))
                 continue
             category, binary = (read_sheet(workbook[name], path.name, issues) for name in SCORES)
         finally:
@@ -123,6 +148,7 @@ def read_assays(paths, issues):
             for name in sorted(present.keys() - other.keys()):
                 qc_issue(issues, path.name, sheet, 1, present[name], "header_mismatch",
                          "ID absent from the other worksheet header")
+        issues[issue_start:] = fingerprint_issues(path, issues[issue_start:])
         audit.append((path.name, category_ignored, binary_ignored, category_ids.keys() ^ binary_ids.keys(),
                       category_orphans, binary_orphans))
         for host, phage in sorted(category_scores.keys() | binary_scores.keys()):
