@@ -36,7 +36,7 @@ python scripts/assay_review.py queue
 python scripts/assay_review.py snapshot --output reports/before.json
 ```
 
-The queue groups unnamed cells by column and observations without a host ID by row. Fill in `decision` and `review_note` as you review each item. Refreshing the queue preserves those fields for items that still appear. Record any confirmed alias separately using the reviewed alias format above.
+The queue groups unnamed cells by column and observations without a host ID by row. Fill in `decision` and `review_note` as you review each item. Refreshing preserves decisions when the source fingerprint still matches. Record any confirmed alias separately using the reviewed alias format above.
 
 After rerunning the assay audit, capture a second snapshot and compare it with the first:
 
@@ -46,3 +46,9 @@ python scripts/assay_review.py diff reports/before.json reports/after.json --out
 ```
 
 The diff records ID status changes, observed pairs added or removed, previously observed pairs that gained or lost confirmed coverage, and new or resolved QC cells. The snapshots include source IDs but omit assay scores. Keep the queue, snapshots, and diff local.
+
+## Record a review decision
+
+When you decide an item, fill in `decision`, `evidence_reference`, and `review_note` in the private queue. Refresh the queue to record the decision and its UTC timestamp in `assay_review_queue.history.jsonl` beside the CSV. Use `--history` to select a different local history file. Keep both files together and include them in the private backup.
+
+The refresh compares each item's source fingerprint. Changes to a QC cell's value or formula, the cells grouped into a finding, or the documented file mapping reopen the item as `needs_review`. The earlier decision, evidence, and date remain in the history. Regenerate the QC export before refreshing the queue so it includes cell fingerprints. Older queue rows are imported against the first matching refresh. Their recorded date is the migration date, and changes before that first fingerprint cannot be detected from the older queue.
