@@ -242,6 +242,8 @@ def main(argv=None):
             raise ValueError("Choose an output path separate from all inputs")
         if args.command == "diff":
             result = compare(*(json.loads(path.read_text(encoding="utf-8")) for path in sources))
+            result["comparison"] = {"before": args.before.name, "after": args.after.name,
+                                    "same_snapshot": args.before.resolve() == args.after.resolve()}
         else:
             qc = read_rows(args.qc, QC_KEYS)
             crosswalk = read_rows(args.crosswalk, CROSSWALK_KEYS)

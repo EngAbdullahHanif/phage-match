@@ -52,3 +52,13 @@ The diff records ID status changes, observed pairs added or removed, previously 
 When you decide an item, fill in `decision`, `evidence_reference`, and `review_note` in the private queue. Refresh the queue to record the decision and its UTC timestamp in `assay_review_queue.history.jsonl` beside the CSV. Use `--history` to select a different local history file. Keep both files together and include them in the private backup.
 
 The refresh compares each item's source fingerprint. Changes to a QC cell's value or formula, the cells grouped into a finding, or the documented file mapping reopen the item as `needs_review`. The earlier decision, evidence, and date remain in the history. Regenerate the QC export before refreshing the queue so it includes cell fingerprints. Older queue rows are imported against the first matching refresh. Their recorded date is the migration date, and changes before that first fingerprint cannot be detected from the older queue.
+
+## Generate the assay-owner handoff
+
+Refresh the review queue and compare the latest snapshots first. Then run this command from the local data workspace:
+
+```sh
+python -m scripts.assay_handoff
+```
+
+The command writes `reports/assay_owner_handoff.md`. It distinguishes confirmed file coverage from unresolved observations, summarizes the changes in the inventory diff, and lists open workbook cells and ID-mapping questions. Reviewed items stay in the private review history. A comparison of a snapshot with itself provides a coverage baseline and cannot measure changes across audits. Use `--queue`, `--diff`, or `--output` to select other local paths. Review the report before sharing it with the assay owner.
