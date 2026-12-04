@@ -5,11 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PhageMatch Decision Bundle</title>
   <link href="https://cdn.jsdelivr.net/npm/tailwindcss@3.4.15/dist/tailwind.min.css" rel="stylesheet" />
-  <script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js"></script>
   <style>
     .bundle-mode { margin: .5rem 0 0; width: fit-content; padding: .25rem .55rem; border-radius: .35rem; font-size: .85rem; font-weight: 600; background: #e2e8f0; color: #0f172a; }
     .bundle-mode[data-mode="synthetic"] { background: #fef3c7; color: #78350f; }
     .provenance-values { white-space: pre-wrap; overflow-wrap: anywhere; }
+    :is(select, button, summary):focus-visible { outline: 2px solid #0369a1; outline-offset: 3px; }
+    button[aria-pressed="true"] { border-color: #0369a1; }
   </style>
 </head>
 <body class="bg-slate-50 text-slate-900">
@@ -23,8 +25,9 @@
           <p id="bundleMode" class="bundle-mode" hidden></p>
         </div>
         <div class="flex gap-3 items-center">
+          <label for="sourceSelect">Bundle source</label>
           <select id="sourceSelect" class="border border-slate-200 rounded-md px-3 py-2 text-sm bg-white"></select>
-          <button id="refreshBtn" class="inline-flex items-center gap-2 bg-slate-900 text-white px-3 py-2 text-sm rounded-md hover:bg-slate-800">
+          <button id="refreshBtn" type="button" class="inline-flex items-center gap-2 bg-slate-900 text-white px-3 py-2 text-sm rounded-md hover:bg-slate-800">
             <span class="icon" data-lucide="rotate-ccw"></span><span>Reload</span>
           </button>
         </div>
@@ -35,7 +38,7 @@
     <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
       <section class="lg:col-span-2 space-y-3">
         <h2 class="text-sm font-semibold text-slate-700 uppercase tracking-wide">Shortlist</h2>
-        <div id="shortlist" class="space-y-3"></div>
+        <div id="shortlist" class="space-y-3" aria-busy="false"></div>
       </section>
 
       <section class="lg:col-span-3 space-y-4">
@@ -55,24 +58,63 @@
   </div>
 
   <script>
-    // Lightweight CSV parsing without dependencies
     function parseCsv(text) {
-      const lines = text.trim().split(/\r?\n/).filter(Boolean);
-      if (!lines.length) return [];
-      const headers = lines.shift().split(',').map(h => h.trim());
-      return lines.map(line => {
-        const cols = line.split(',').map(c => c.trim());
-        const row = {};
-        headers.forEach((h, i) => row[h] = cols[i] ?? '');
-        row.rank = parseInt(row.rank || 0, 10) || 0;
-        row.confidence_score = parseFloat(row.confidence_score || 0) || 0;
-        const rawFlags = (row.safety_flags || '').trim();
-        if (!rawFlags || rawFlags.toLowerCase() === 'none') {
-          row.safety_flags = [];
+      const records = [];
+      let row = [], field = '', quoted = false, closedQuote = false;
+      text = text.replace(/^\uFEFF/, '');
+      function finishField() {
+        row.push(field);
+        field = '';
+        closedQuote = false;
+      }
+      function finishRow() {
+        finishField();
+        if (row.some(value => value.trim())) records.push(row);
+        row = [];
+      }
+      for (let i = 0; i < text.length; i++) {
+        const char = text[i];
+        if (quoted) {
+          if (char === '"' && text[i + 1] === '"') {
+            field += '"';
+            i++;
+          } else if (char === '"') {
+            quoted = false;
+            closedQuote = true;
+          } else {
+            field += char;
+          }
+        } else if (char === ',') {
+          finishField();
+        } else if (char === '\r' || char === '\n') {
+          finishRow();
+          if (char === '\r' && text[i + 1] === '\n') i++;
+        } else if (char === '"' && !field && !closedQuote) {
+          quoted = true;
+        } else if (closedQuote || char === '"') {
+          throw new Error('Ranking CSV contains an unexpected quote or text after a quoted field.');
         } else {
-          row.safety_flags = rawFlags.split(/[,;|]/).map(f => f.trim()).filter(f => f && f.toLowerCase() !== 'none');
+          field += char;
         }
-        return row;
+      }
+      if (quoted) throw new Error('Ranking CSV contains an unclosed quoted field.');
+      if (row.length || field || closedQuote) finishRow();
+      if (!records.length) return [];
+      const headers = records.shift().map(header => header.trim());
+      const required = ['host_id', 'phage_id', 'rank', 'confidence_score'];
+      if (new Set(headers).size !== headers.length || required.some(name => !headers.includes(name))) {
+        throw new Error('Ranking CSV has missing or duplicate column headers.');
+      }
+      return records.map((values, index) => {
+        if (values.length !== headers.length) throw new Error(`Ranking CSV record ${index + 2} has the wrong number of fields.`);
+        const result = Object.fromEntries(headers.map((name, column) => [name, values[column].trim()]));
+        const rank = Number(result.rank);
+        const score = Number(result.confidence_score);
+        if (!result.host_id || !result.phage_id || !result.confidence_score || !Number.isInteger(rank) || rank < 1 ||
+            !Number.isFinite(score) || score < 0 || score > 1) {
+          throw new Error(`Ranking CSV record ${index + 2} has an invalid ID, rank, or score.`);
+        }
+        return { ...result, rank, confidence_score: score, safety_flags: normalizeSafetyFlags(result.safety_flags) };
       });
     }
 
@@ -129,9 +171,14 @@
     }
 
     async function loadSource(source) {
-      const rankingText = await fetchText(`${source.path}/ranking.csv`);
-      const evidenceText = await fetchText(`${source.path}/evidence_bundle.json`);
-      return { ranking: parseCsv(rankingText), evidence: JSON.parse(evidenceText) };
+      const [rankingText, evidenceText] = await Promise.all([
+        fetchText(`${source.path}/ranking.csv`), fetchText(`${source.path}/evidence_bundle.json`)
+      ]);
+      const evidence = JSON.parse(evidenceText);
+      if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence)) {
+        throw new Error('Evidence must be a JSON object.');
+      }
+      return { ranking: parseCsv(rankingText), evidence };
     }
 
     function renderModules(modules = {}) {
@@ -141,7 +188,8 @@
         const status = moduleStatus(modules, name);
         const tone = status === 'ok' ? 'green' : status === 'mocked' ? 'amber' : status === 'skipped' ? 'slate' : 'red';
         const label = `${name}: ${status}`;
-        const tool = meta.tool_version ? ` (${meta.tool}${meta.tool_version ? ' ' + meta.tool_version : ''})` : (meta.tool ? ` (${meta.tool})` : '');
+        const toolInfo = [meta?.tool, meta?.tool_version].filter(Boolean).join(' ');
+        const tool = toolInfo ? ` (${toolInfo})` : '';
         const span = document.createElement('span');
         span.className = 'inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded border ' +
           (tone === 'green' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' :
@@ -157,13 +205,17 @@
       const list = document.getElementById('shortlist');
       list.innerHTML = '';
       const statuses = ['similarity', 'structural', 'safety'].map(name => badge(`${name}: ${moduleStatus(modules, name)}`)).join(' ');
-      data.shortlist.forEach(item => {
+      let activeCard;
+      data.shortlist.forEach((item, index) => {
         const tone = confidenceTone(item.confidence_score);
         const safetyBadges = (item.safety_flags && item.safety_flags.length)
           ? item.safety_flags.map(f => badge(f, 'amber')).join(' ')
           : badge('none', 'green');
         const card = document.createElement('button');
-        card.className = 'w-full text-left bg-white border border-slate-200 rounded-lg shadow-sm p-4 hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-300';
+        card.type = 'button';
+        card.setAttribute('aria-pressed', String(index === 0));
+        if (index === 0) activeCard = card;
+        card.className = 'w-full text-left bg-white border border-slate-200 rounded-lg shadow-sm p-4 hover:border-slate-300 focus:ring-2 focus:ring-slate-300';
         card.innerHTML = `
           <div class="flex justify-between items-start">
             <div>
@@ -181,7 +233,12 @@
           <div class="mt-3 flex flex-wrap gap-2">${statuses}</div>
           <div class="mt-2 flex flex-wrap gap-2">${safetyBadges}</div>
         `;
-        card.addEventListener('click', () => onSelect(item));
+        card.addEventListener('click', () => {
+          activeCard?.setAttribute('aria-pressed', 'false');
+          activeCard = card;
+          card.setAttribute('aria-pressed', 'true');
+          onSelect(item);
+        });
         list.appendChild(card);
       });
     }
@@ -229,6 +286,7 @@
       const panel = document.getElementById('provenance');
       const values = document.getElementById('footerMeta');
       panel.hidden = !evidence;
+      if (!evidence) panel.open = false;
       values.textContent = evidence ? JSON.stringify({
         source: source.label,
         test_mode: evidence.test_mode ?? null,
@@ -249,14 +307,18 @@
       mode.hidden = false;
       mode.dataset.mode = synthetic ? 'synthetic' : 'recorded';
       mode.textContent = synthetic ? 'Synthetic demo' : evidence?.test_mode === false ? 'Recorded run' : 'Run mode unrecorded';
-      const profile = evidence?.profile || (evidence?.test_mode ? 'test' : 'portable');
-      const ver = evidence?.pipeline_version || 'v0.1';
+      const profile = evidence?.profile || 'unrecorded';
+      const ver = evidence?.pipeline_version || 'unrecorded';
       metaEl.textContent = `Host ${evidence?.host_id || fallbackHost || 'H001'} | Run ${evidence?.run_id || 'n/a'} | Profile ${profile} | Version ${ver} | Source: ${source.label}`;
     }
 
     function combineData(ranking, evidence) {
       const evMap = new Map();
-      (evidence.shortlist || []).forEach(item => evMap.set(item.phage_id, item));
+      if (Array.isArray(evidence.shortlist)) {
+        for (const item of evidence.shortlist) {
+          if (item?.phage_id) evMap.set(item.phage_id, item);
+        }
+      }
       const shortlist = ranking.map(row => {
         const ev = evMap.get(row.phage_id) || {};
         const rowFlags = normalizeSafetyFlags(row.safety_flags);
@@ -275,7 +337,7 @@
     }
 
     async function init() {
-      window.lucide?.createIcons();
+      window.addEventListener('DOMContentLoaded', () => window.lucide?.createIcons(), { once: true });
       const params = new URLSearchParams(window.location.search);
       const hostId = params.get('host') || 'H001';
       const preferred = params.get('preferred') || 'results';
@@ -297,7 +359,6 @@
         for (const candidate of ordered) {
           try {
             const data = await loadSource(candidate);
-            sourceSelect.value = candidate.id;
             return { current: candidate, data };
           } catch (err) {
             // try next source
@@ -316,47 +377,49 @@
 
       async function loadFromSelection() {
         const selected = sources.find(s => s.id === sourceSelect.value) || sources[0];
-        if (selected.id === 'results') {
-          const ordered = [
-            selected,
-            sources.find(s => s.id === 'rankings'),
-            sources.find(s => s.id === 'demo'),
-          ].filter(Boolean);
-          return loadWithFallback(ordered);
-        }
-        const data = await loadSource(selected);
-        return { current: selected, data };
+        return { current: selected, data: await loadSource(selected) };
       }
 
+      const shortlistEl = document.getElementById('shortlist');
+      const detailEl = document.getElementById('detail');
+      let latestRequest = 0;
       async function renderLoader(loadFn) {
-        const shortlistEl = document.getElementById('shortlist');
+        const request = ++latestRequest;
+        shortlistEl.setAttribute('aria-busy', 'true');
         document.getElementById('bundleMode').hidden = true;
-        document.getElementById('runMeta').textContent = 'Loading…';
+        document.getElementById('runMeta').textContent = 'Loading bundle…';
         renderModules();
         renderProvenance(null);
-        shortlistEl.innerHTML = '<p class="text-sm text-slate-500">Loading...</p>';
+        shortlistEl.textContent = 'Loading…';
+        detailEl.textContent = '';
         try {
           const { current, data } = await loadFn();
+          if (request !== latestRequest) return;
+          sourceSelect.value = current.id;
           const combined = combineData(data.ranking, data.evidence);
           renderModules(data.evidence.modules || {});
           renderMeta(data.evidence, current, data.ranking[0]?.host_id);
           renderProvenance(data.evidence, current);
-          let selectedItem = combined.shortlist[0];
-          renderShortlist(combined, data.evidence.modules || {}, (item) => {
-            selectedItem = item;
-            renderDetail(item, data.evidence);
-          });
-          renderDetail(selectedItem, data.evidence);
+          if (!combined.shortlist.length) {
+            shortlistEl.textContent = 'This bundle contains no ranked results.';
+            detailEl.textContent = 'There is no result evidence to display.';
+            return;
+          }
+          renderShortlist(combined, data.evidence.modules || {}, item => renderDetail(item, data.evidence));
+          renderDetail(combined.shortlist[0], data.evidence);
         } catch (err) {
-          shortlistEl.innerHTML = `<p class="text-sm text-rose-600">Failed to load data: ${escapeHtml(err.message)}</p>`;
-          document.getElementById('detail').innerHTML = '<p class="text-sm text-rose-600">No evidence available.</p>';
+          if (request !== latestRequest) return;
+          shortlistEl.innerHTML = `<p role="alert" class="text-sm text-rose-600">Could not load this bundle. ${escapeHtml(err.message)} Choose another source or select Reload to retry.</p>`;
+          detailEl.textContent = 'No evidence available.';
           document.getElementById('runMeta').textContent = 'Bundle unavailable';
+        } finally {
+          if (request === latestRequest) shortlistEl.setAttribute('aria-busy', 'false');
         }
       }
 
-      await renderLoader(loadPreferred);
       sourceSelect.addEventListener('change', () => renderLoader(loadFromSelection));
       document.getElementById('refreshBtn').addEventListener('click', () => renderLoader(loadFromSelection));
+      await renderLoader(loadPreferred);
     }
 
     init();
