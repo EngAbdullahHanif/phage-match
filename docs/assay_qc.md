@@ -18,6 +18,8 @@ Run the audit with `--allow-unresolved` to generate reports during review. Omit 
 
 ## Verify on another machine
 
+For independent hosted verification, run **Independent verification** from the repository’s Actions tab. It uses a GitHub-hosted Ubuntu runner and writes the pinned environment, commit, test results, and mocked workflow status to the job summary. The check runs on demand.
+
 From a clean checkout with Conda installed, run:
 
 ```sh
