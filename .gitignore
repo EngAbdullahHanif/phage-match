@@ -85,3 +85,6 @@ Miniconda3-latest-MacOSX-x86_64.sh
 /runs/
 /config/*.local.*
 /config/id_aliases.tsv
+
+# Private assay backup directories
+phagematch-assay-backup-*/

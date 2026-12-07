@@ -64,3 +64,32 @@ python -m scripts.assay_handoff
 ```
 
 The command writes `reports/assay_owner_handoff.md`. It distinguishes confirmed file coverage from unresolved observations, summarizes the changes in the inventory diff, and lists open workbook cells and ID-mapping questions. Reviewed items stay in the private review history. A comparison of a snapshot with itself provides a coverage baseline and cannot measure changes across audits. Use `--queue`, `--diff`, or `--output` to select other local paths. Review the report before sharing it with the assay owner.
+
+## Back up and verify the review files
+
+Finish edits and regenerate the inventory diff before creating a backup. Run from
+the private data workspace:
+
+```sh
+python -m scripts.assay_backup create --aliases config/id_aliases.tsv
+python -m scripts.assay_backup verify <backup-directory>
+```
+
+Use the directory printed by `create` in the verification command. Pass your
+reviewed alias table's actual path, or omit `--aliases` if you have no table.
+Creation requires the queue, its decision history (which may be empty), and the
+inventory diff. Use `--queue`, `--history`, or `--diff` to select other local paths.
+
+The backup is a new, owner-only directory under `reports/assay_backups/` by
+default. Set `--output-dir` to a trusted separate backup volume for protection
+against local disk loss. Keep the unencrypted files private and out of Git.
+The backup contains only the review files, their SHA-256 checksums, and a
+checksum of the handoff rendered from those files with standard filenames.
+Keep source workbooks, genome files, and documents referenced by review notes
+in your separate private data backup.
+
+Verification copies the listed files to a temporary directory, checks their
+checksums, and regenerates the handoff with the current code. It removes the
+temporary copy and leaves the working review files alone. Checksums detect
+damage and accidental edits. A handoff-format change can cause the handoff
+check to fail, so use the checkout that created the backup to diagnose a mismatch.

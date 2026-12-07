@@ -99,10 +99,8 @@ def atomic_output(path):
             temporary.unlink(missing_ok=True)
 
 
-def write_queue(path, items, history_path=None):
-    history_path = history_path or path.with_suffix(".history.jsonl")
-    if history_path.resolve() == path.resolve():
-        raise ValueError("Queue and history must use different paths")
+@contextmanager
+def queue_refresh_lock(history_path):
     history_path.parent.mkdir(parents=True, exist_ok=True)
     lock = history_path.with_suffix(history_path.suffix + ".lock")
     try:
@@ -110,9 +108,17 @@ def write_queue(path, items, history_path=None):
     except FileExistsError as exc:
         raise ValueError(f"Queue refresh lock already exists: {lock}") from exc
     try:
-        refresh_queue(path, list(items), history_path)
+        yield
     finally:
         lock.unlink()
+
+
+def write_queue(path, items, history_path=None):
+    history_path = history_path or path.with_suffix(".history.jsonl")
+    if history_path.resolve() == path.resolve():
+        raise ValueError("Queue and history must use different paths")
+    with queue_refresh_lock(history_path):
+        refresh_queue(path, list(items), history_path)
 
 
 def refresh_queue(path, items, history_path):
