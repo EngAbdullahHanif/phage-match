@@ -117,6 +117,14 @@ def render_handoff(queue, diff, queue_name, diff_name):
     return "\n".join(lines)
 
 
+def load_handoff(queue_path, diff_path):
+    queue = read_rows(queue_path, QUEUE_BASE)
+    diff = json.loads(diff_path.read_text(encoding="utf-8"))
+    if not isinstance(diff, dict):
+        raise ValueError("Expected an inventory diff object")
+    return render_handoff(queue, diff, queue_path.name, diff_path.name)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--queue", type=Path, default=Path("reports/assay_review_queue.csv"))
@@ -126,11 +134,7 @@ def main(argv=None):
     try:
         if args.output.resolve() in {args.queue.resolve(), args.diff.resolve()}:
             raise ValueError("Choose an output path separate from the queue and inventory diff")
-        queue = read_rows(args.queue, QUEUE_BASE)
-        diff = json.loads(args.diff.read_text(encoding="utf-8"))
-        if not isinstance(diff, dict):
-            raise ValueError("Expected an inventory diff object")
-        report = render_handoff(queue, diff, args.queue.name, args.diff.name)
+        report = load_handoff(args.queue, args.diff)
         with atomic_output(args.output) as stream:
             stream.write(report)
     except (OSError, ValueError, KeyError) as exc:
