@@ -93,3 +93,33 @@ checksums, and regenerates the handoff with the current code. It removes the
 temporary copy and leaves the working review files alone. Checksums detect
 damage and accidental edits. A handoff-format change can cause the handoff
 check to fail, so use the checkout that created the backup to diagnose a mismatch.
+
+## Record assay rubric sign-off
+
+Initialize a pending record from the exact workbooks submitted for review.
+Pass every workbook covered by the rubric decision.
+
+```sh
+python -m scripts.assay_signoff path/to/review-workbook.xlsx path/to/second-workbook.xlsx
+```
+
+The command creates `reports/assay_signoff.json` with a SHA-256 checksum for each
+workbook, and refuses to replace an existing record. After the assay owner
+confirms the rubric, set `status` to `approved` and fill in `reviewed_by`,
+`reviewed_on` (YYYY-MM-DD), `rubric_reference`, and `approval_reference`. Record
+the remaining questions in `open_questions`, or use an empty list if there are
+none. Keep the references and approval evidence in your private workspace.
+The record documents the owner's decision. Rubric approval leaves ID mapping
+and data eligibility decisions in their existing review process.
+
+Rerun `python -m scripts.assay_handoff` to include the record in the handoff.
+It automatically looks for the default record and checks the named workbooks
+in `data/meta_data/`. Use `--signoff` or `--workbook-dir` for custom locations.
+An approved record requires re-review if a listed workbook is missing or its
+checksum changes. Keep the prior record when a new workbook version requires
+review. Use `--output` on initialization to write a new pending record and
+`--signoff` on handoff generation to use it.
+
+Include the sign-off record and its evidence in your separate private data
+backup. The existing review-file backup and its handoff check cover the queue,
+history, inventory diff, and optional aliases.
