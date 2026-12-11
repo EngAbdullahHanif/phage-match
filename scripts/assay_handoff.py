@@ -8,6 +8,7 @@ from itertools import groupby
 from pathlib import Path
 
 from scripts.assay_review import PENDING, QUEUE_BASE, atomic_output, read_rows
+from scripts.assay_signoff import DEFAULT_RECORD, DEFAULT_WORKBOOK_DIR, check_workbooks, read_record
 
 
 COUNTS = ("observations_before", "observations_after", "confirmed_before", "confirmed_after",
@@ -43,7 +44,33 @@ def compact_cells(reference):
     return ", ".join([*formatted, *other]) or "Worksheet level"
 
 
-def render_handoff(queue, diff, queue_name, diff_name):
+def render_signoff(record, versions):
+    status = "Pending assay-owner review"
+    if record["status"] == "approved":
+        if all(version[2] == "Matches record" for version in versions):
+            status = "Rubric approved for the recorded workbook versions"
+        else:
+            status = "Re-review required because a recorded workbook changed or is missing"
+    lines = ["", "## Assay rubric sign-off", "", f"**{status}.**", ""]
+    if record["status"] == "approved":
+        lines.extend((
+            f"- Recorded reviewer · {md_text(record['reviewed_by'])}",
+            f"- Review date · {md_text(record['reviewed_on'])}",
+            f"- Rubric reference · {md_text(record['rubric_reference'])}",
+            f"- Approval evidence · {md_text(record['approval_reference'])}",
+            "",
+        ))
+    lines.extend(("| Workbook | Recorded SHA-256 | Version check |", "| --- | --- | --- |"))
+    lines.extend(f"| {md_text(name)} | `{checksum}` | {status} |" for name, checksum, status in versions)
+    lines.extend(("", "### Open assay questions", ""))
+    lines.extend(f"- {md_text(question)}" for question in record["open_questions"])
+    if not record["open_questions"]:
+        lines.append("The record lists no open assay questions.")
+    lines.extend(("", "Rubric approval applies to assay interpretation. File mappings are reviewed separately."))
+    return "\n".join(lines)
+
+
+def render_handoff(queue, diff, queue_name, diff_name, *, signoff_section=None):
     counts = {key: diff[key] for key in COUNTS}
     if any(type(value) is not int or value < 0 for value in counts.values()):
         raise ValueError("Inventory diff counts must be nonnegative integers")
@@ -80,13 +107,20 @@ def render_handoff(queue, diff, queue_name, diff_name):
             new = md_text(change["after"].replace("_", " ") if change["after"] else "absent")
             lines.append(f"- {md_text(change['role'])} {md_text(change['id'])} changed from {old} to {new}.")
 
+    if signoff_section is not None:
+        lines.append(signoff_section)
+
     recorded = len(queue) - len(open_rows)
     item_label = "item" if recorded == 1 else "items"
     lines.extend(("", "## Open review items", "",
                   f"**{len(open_rows):,} open**, including {reopened:,} reopened after an evidence change. "
-                  f"Decisions are recorded for {recorded:,} current queue {item_label}.", "",
-                  "For assay interpretation, confirm what category scores 0–3 mean and how the recorded binary calls were assigned. "
-                  "Record the source rubric in the label definition.", ""))
+                  f"Decisions are recorded for {recorded:,} current queue {item_label}.", ""))
+    if signoff_section is None:
+        lines.extend((
+            "For assay interpretation, confirm what category scores 0–3 mean and how the recorded binary calls were assigned. "
+            "Record the source rubric in the label definition.",
+            "",
+        ))
     workbook_rows = [row for row in open_rows if row["kind"] == "workbook QC"]
     if workbook_rows:
         lines.extend(("### Workbook issues", "", "| Workbook and sheet | Cells | Review needed |",
@@ -117,12 +151,12 @@ def render_handoff(queue, diff, queue_name, diff_name):
     return "\n".join(lines)
 
 
-def load_handoff(queue_path, diff_path):
+def load_handoff(queue_path, diff_path, *, signoff_section=None):
     queue = read_rows(queue_path, QUEUE_BASE)
     diff = json.loads(diff_path.read_text(encoding="utf-8"))
     if not isinstance(diff, dict):
         raise ValueError("Expected an inventory diff object")
-    return render_handoff(queue, diff, queue_path.name, diff_path.name)
+    return render_handoff(queue, diff, queue_path.name, diff_path.name, signoff_section=signoff_section)
 
 
 def main(argv=None):
@@ -130,11 +164,25 @@ def main(argv=None):
     parser.add_argument("--queue", type=Path, default=Path("reports/assay_review_queue.csv"))
     parser.add_argument("--diff", type=Path, default=Path("reports/assay_inventory_diff.json"))
     parser.add_argument("--output", type=Path, default=Path("reports/assay_owner_handoff.md"))
+    parser.add_argument("--signoff", type=Path, help="Defaults to the private sign-off record when present")
+    parser.add_argument("--workbook-dir", type=Path, default=DEFAULT_WORKBOOK_DIR)
     args = parser.parse_args(argv)
     try:
-        if args.output.resolve() in {args.queue.resolve(), args.diff.resolve()}:
-            raise ValueError("Choose an output path separate from the queue and inventory diff")
-        report = load_handoff(args.queue, args.diff)
+        signoff = args.signoff
+        if signoff is None and DEFAULT_RECORD.exists():
+            signoff = DEFAULT_RECORD
+        inputs = {args.queue.resolve(), args.diff.resolve()}
+        record = None
+        if signoff is not None:
+            inputs.add(signoff.resolve())
+            record = read_record(signoff)
+            inputs.update((args.workbook_dir / entry["filename"]).resolve() for entry in record["workbooks"])
+        if args.output.resolve() in inputs:
+            raise ValueError("Choose an output path separate from the handoff inputs")
+        signoff_section = None
+        if record is not None:
+            signoff_section = render_signoff(record, check_workbooks(record, args.workbook_dir))
+        report = load_handoff(args.queue, args.diff, signoff_section=signoff_section)
         with atomic_output(args.output) as stream:
             stream.write(report)
     except (OSError, ValueError, KeyError) as exc:
