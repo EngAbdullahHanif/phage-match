@@ -123,3 +123,15 @@ review. Use `--output` on initialization to write a new pending record and
 Include the sign-off record and its evidence in your separate private data
 backup. The existing review-file backup and its handoff check cover the queue,
 history, inventory diff, and optional aliases.
+
+## Verify optional tools on GitHub
+
+The on-demand **Independent verification** workflow runs a separate
+`optional-tools` job on GitHub-hosted Ubuntu. It installs the pinned Foldseek
+and Sourmash versions from `envs/optional-tool-checks.yml`, then runs the
+existing executable smoke tests on synthetic fixtures. A missing executable
+or a skipped smoke test fails this job. Find the tool versions, test names,
+and result in the job logs and summary.
+
+The core verification job uses the original pinned environment, where both
+tools may be absent. Use the separate optional-tools job for their results.
