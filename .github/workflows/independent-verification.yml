@@ -35,3 +35,46 @@ jobs:
               printf '%s\n' '```'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  optional-tools:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: conda-incubator/setup-miniconda@be893c923ea9cf1cf7cd510fbdde27c7e18cbdcb # v4.1.0
+        with:
+          miniforge-version: latest
+          activate-environment: phagematch-optional-tools
+          environment-file: envs/optional-tool-checks.yml
+          channel-priority: strict
+      - name: Identify installed tools
+        run: |
+          foldseek_version=$(foldseek version)
+          sourmash_version=$(sourmash --version)
+          {
+            echo '### Optional tool versions'
+            echo
+            echo "- Foldseek: $foldseek_version"
+            echo "- Sourmash: $sourmash_version"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Run Foldseek and Sourmash smoke tests
+        run: |
+          report="$RUNNER_TEMP/optional-tools.xml"
+          python -m pytest -v -rs -m optional_tools --junitxml="$report" \
+            tests/test_parse_foldseek.py tests/test_sourmash_smoke.py
+          python - "$report" <<'PY'
+          import os
+          import sys
+          import xml.etree.ElementTree as ET
+
+          tests = ET.parse(sys.argv[1]).findall(".//testcase")
+          if len(tests) < 2 or any(test.find("skipped") is not None for test in tests):
+              raise SystemExit("Both optional-tool smoke tests must run without skips.")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write(f"\n{len(tests)} optional-tool smoke tests passed.\n")
+          PY
